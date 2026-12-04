@@ -29,7 +29,9 @@ const client = new Client({
 const ALLOWED_CHANNELS = ['announcements', 'general'];
 const PRIVILEGED_ROLES = ['Owner', 'Leader', 'Member'];
 const userCounts = new Map();
+const conversationHistory = new Map();
 const MAX_OTHER_REPLIES = 2;
+const MAX_HISTORY_TURNS = 12;
 
 const BLOCKED_WORDS = [
   /\bnuke\b/i,
@@ -57,28 +59,42 @@ function stripBotMention(content, botId) {
   return content.replace(new RegExp(`<@!?${botId}>`, 'g'), '').trim();
 }
 
+function getHistoryKey(channelId, userId) {
+  return `${channelId}:${userId}`;
+}
+
+function getUserHistory(channelId, userId) {
+  return conversationHistory.get(getHistoryKey(channelId, userId)) || [];
+}
+
+function saveUserTurn(channelId, userId, userText, assistantText) {
+  const key = getHistoryKey(channelId, userId);
+  const existing = conversationHistory.get(key) || [];
+  const updated = [
+    ...existing,
+    { role: 'user', parts: [{ text: userText }] },
+    { role: 'model', parts: [{ text: assistantText }] },
+  ].slice(-MAX_HISTORY_TURNS * 2);
+
+  conversationHistory.set(key, updated);
+}
+
 function buildFallbackReply(promptText, isPrivileged, remainingForOther) {
   const clean = (promptText || '').trim();
-  const lower = clean.toLowerCase();
+  const isEnglish = /^[a-zA-Z0-9\s.,?!'"()-]+$/.test(clean) && !/\b(kya|hai|bhai|kar|kr|bata|kaise|kahan|kyu|kyun|nahi|haan|acha|accha|bol|scene)\b/i.test(clean);
 
-  if (!clean || ['hi', 'hlo', 'hello', 'hey', 'yo'].includes(lower)) {
+  if (isEnglish) {
     return isPrivileged
-      ? 'Bol bhai, kya scene hai?'
-      : `Yo! Kya chal raha hai? (${remainingForOther} replies left)`;
-  }
-
-  if (lower.includes('party')) {
-    return isPrivileged
-      ? 'Party time shuru karo bhai, main yahan hoon.'
-      : `Party mode on! (${remainingForOther} replies left)`;
+      ? 'Got it. Tell me what you want to do next.'
+      : `Got it. (${remainingForOther} replies left)`;
   }
 
   return isPrivileged
-    ? `Samajh gaya bhai: "${clean}" — bata aage kya karna hai?`
-    : `"${clean}" — samajh gaya. (${remainingForOther} replies left)`;
+    ? 'Samajh gaya, bata aage kya karna hai.'
+    : `Samajh gaya. (${remainingForOther} replies left)`;
 }
 
-async function generateGeminiReply(promptText, authorName, isPrivileged, remainingForOther) {
+async function generateGeminiReply(promptText, authorName, channelId, userId, isPrivileged, remainingForOther) {
   const clean = (promptText || '').trim();
 
   if (!GEMINI_API_KEY) {
@@ -86,13 +102,21 @@ async function generateGeminiReply(promptText, authorName, isPrivileged, remaini
   }
 
   const systemInstruction = [
-    'You are NizhaAI, a smart, chill, natural Discord assistant for a gaming and community server.',
-    'Reply in natural Hinglish or English matching the user.',
-    'Never repeat the user back mechanically with "Sun liya bhai: ...".',
-    'Keep answers concise, helpful, and conversational (under 1200 characters).',
+    'You are NizhaAI, a direct and helpful Discord assistant.',
+    'STRICT LANGUAGE RULE: If the user writes in English, reply strictly in natural English. If the user writes in Hindi or Hinglish, reply strictly in natural Hindi/Hinglish matching their style.',
+    'MEMORY RULE: Remember and continue the ongoing conversation context naturally.',
+    'OUTPUT RULE: Give only the direct, complete answer. Do not add filler intros, filler outros, meta commentary, or cut sentences mid-thought.',
   ].join(' ');
 
-  const userPrompt = clean || `User ${authorName} mentioned you with a greeting.`;
+  const userPrompt = clean || 'Hello';
+  const pastTurns = getUserHistory(channelId, userId);
+  const contents = [
+    ...pastTurns,
+    {
+      role: 'user',
+      parts: [{ text: userPrompt }],
+    },
+  ];
 
   try {
     const response = await fetch(
@@ -104,15 +128,10 @@ async function generateGeminiReply(promptText, authorName, isPrivileged, remaini
           systemInstruction: {
             parts: [{ text: systemInstruction }],
           },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: userPrompt }],
-            },
-          ],
+          contents,
           generationConfig: {
-            temperature: 0.8,
-            maxOutputTokens: 350,
+            temperature: 0.7,
+            maxOutputTokens: 1000,
           },
         }),
       }
@@ -133,6 +152,8 @@ async function generateGeminiReply(promptText, authorName, isPrivileged, remaini
     if (!replyText) {
       return buildFallbackReply(clean, isPrivileged, remainingForOther);
     }
+
+    saveUserTurn(channelId, userId, userPrompt, replyText);
 
     const trimmedReply = replyText.slice(0, 1850);
     return isPrivileged
@@ -169,7 +190,14 @@ client.on('messageCreate', async (message) => {
     const authorName = member?.displayName || message.author.username;
 
     if (privileged) {
-      const reply = await generateGeminiReply(promptText, authorName, true, 0);
+      const reply = await generateGeminiReply(
+        promptText,
+        authorName,
+        message.channel.id,
+        message.author.id,
+        true,
+        0
+      );
       await message.reply(reply);
       return;
     }
@@ -184,7 +212,14 @@ client.on('messageCreate', async (message) => {
     userCounts.set(message.author.id, nextCount);
     const remaining = MAX_OTHER_REPLIES - nextCount;
 
-    const reply = await generateGeminiReply(promptText, authorName, false, remaining);
+    const reply = await generateGeminiReply(
+      promptText,
+      authorName,
+      message.channel.id,
+      message.author.id,
+      false,
+      remaining
+    );
     await message.reply(reply);
   } catch (err) {
     console.error('Error handling messageCreate:', err);
@@ -195,3 +230,4 @@ client.login(DISCORD_TOKEN).catch((err) => {
   console.error('Discord login failed:', err);
   process.exit(1);
 });
+    
