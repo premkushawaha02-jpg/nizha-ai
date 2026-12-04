@@ -1,7 +1,6 @@
 import http from 'http';
 import { Client, GatewayIntentBits } from 'discord.js';
 
-
 const PORT = process.env.PORT || 3000;
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 
@@ -57,11 +56,24 @@ function stripBotMention(content, botId) {
 }
 
 function buildReply(promptText, isPrivileged, remainingForOther) {
-  const cleanPrompt = promptText || 'hello';
-  if (isPrivileged) {
-    return `**SPAWN KNIGHT SQUAD | NizhaAI**\nReceived: "${cleanPrompt}"\nStatus: Active & Ready.`;
+  const clean = (promptText || '').trim();
+  const lower = clean.toLowerCase();
+
+  if (!clean || ['hi', 'hlo', 'hello', 'hey', 'yo'].includes(lower)) {
+    return isPrivileged
+      ? 'Bol bhai, kya scene hai?'
+      : `Yo! Kya chal raha hai? (${remainingForOther} replies left)`;
   }
-  return `**SPAWN KNIGHT SQUAD | NizhaAI**\nReceived: "${cleanPrompt}"\nLimited Mode (${MAX_OTHER_REPLIES - remainingForOther}/${MAX_OTHER_REPLIES} used).`;
+
+  if (lower.includes('party')) {
+    return isPrivileged
+      ? 'Party time shuru karo bhai, main yahin hoon.'
+      : `Party mode on! (${remainingForOther} replies left)`;
+  }
+
+  return isPrivileged
+    ? `Sun liya bhai: **${clean}**`
+    : `**${clean}** — note kar liya. (${remainingForOther} replies left)`;
 }
 
 client.once('ready', () => {
