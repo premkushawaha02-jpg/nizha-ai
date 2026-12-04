@@ -4,7 +4,7 @@ import { Client, GatewayIntentBits } from 'discord.js';
 const PORT = process.env.PORT || 3000;
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash';
 
 if (!DISCORD_TOKEN) {
   console.error('Missing DISCORD_TOKEN environment variable.');
