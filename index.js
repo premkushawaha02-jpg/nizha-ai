@@ -1,5 +1,6 @@
-const http = require('http');
-const { Client, GatewayIntentBits } = require('discord.js');
+import http from 'http';
+import { Client, GatewayIntentBits } from 'discord.js';
+
 
 const PORT = process.env.PORT || 3000;
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
