@@ -1,7 +1,14 @@
-import http from 'http';
-import { Client, GatewayIntentBits } from 'discord.js';
+const http = require('http');
+const { Client, GatewayIntentBits } = require('discord.js');
 
 const PORT = process.env.PORT || 3000;
+const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
+
+if (!DISCORD_TOKEN) {
+  console.error('Missing DISCORD_TOKEN environment variable.');
+  process.exit(1);
+}
+
 http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('NizhaAI is online!');
@@ -17,7 +24,7 @@ const client = new Client({
   ],
 });
 
-const ALLOWED_CHANNELS = ['general', 'screenshots'];
+const ALLOWED_CHANNELS = ['announcements', 'general'];
 const PRIVILEGED_ROLES = ['Owner', 'Leader', 'Member'];
 const userCounts = new Map();
 const MAX_OTHER_REPLIES = 2;
@@ -44,42 +51,61 @@ function isOwnerOrMember(member) {
   return member.roles.cache.some((role) => PRIVILEGED_ROLES.includes(role.name));
 }
 
+function stripBotMention(content, botId) {
+  return content.replace(new RegExp(`<@!?${botId}>`, 'g'), '').trim();
+}
+
+function buildReply(promptText, isPrivileged, remainingForOther) {
+  const cleanPrompt = promptText || 'hello';
+  if (isPrivileged) {
+    return `**SPAWN KNIGHT SQUAD | NizhaAI**\nReceived: "${cleanPrompt}"\nStatus: Active & Ready.`;
+  }
+  return `**SPAWN KNIGHT SQUAD | NizhaAI**\nReceived: "${cleanPrompt}"\nLimited Mode (${MAX_OTHER_REPLIES - remainingForOther}/${MAX_OTHER_REPLIES} used).`;
+}
+
 client.once('ready', () => {
   console.log(`NizhaAI live as ${client.user.tag}`);
 });
 
 client.on('messageCreate', async (message) => {
-  if (message.author.bot || !message.guild) return;
-
-  const chName = message.channel.name?.toLowerCase() || '';
-  if (!ALLOWED_CHANNELS.includes(chName)) return;
-
-  if (!message.mentions.has(client.user)) return;
-
-  if (isThreatOrSpam(message.content)) return;
-
-  const privileged = isOwnerOrMember(message.member);
-
-  if (!privileged) {
-    const used = userCounts.get(message.author.id) || 0;
-    if (used >= MAX_OTHER_REPLIES) return;
-    userCounts.set(message.author.id, used + 1);
-  }
-
   try {
-    if (privileged) {
-      await message.reply(
-        `NizhaAI online for **SPAWN KNIGHT SQUAD**. Ready for orders, **${message.author.username}**.`
-      );
-    } else {
-      const current = userCounts.get(message.author.id) || 1;
-      await message.reply(
-        `NizhaAI active. Limited mode (${current}/${MAX_OTHER_REPLIES}).`
-      );
+    if (message.author.bot || !message.guild) return;
+
+    const chName = message.channel.name?.toLowerCase() || '';
+    const isAllowedChannel = ALLOWED_CHANNELS.some((name) => chName.includes(name));
+    if (!isAllowedChannel) return;
+
+    if (!client.user || !message.mentions.has(client.user)) return;
+
+    const promptText = stripBotMention(message.content, client.user.id);
+    if (isThreatOrSpam(promptText)) {
+      await message.reply('Blocked: Spam or restricted keyword detected.');
+      return;
     }
+
+    const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
+    const privileged = isOwnerOrMember(member);
+
+    if (privileged) {
+      await message.reply(buildReply(promptText, true, 0));
+      return;
+    }
+
+    const currentCount = userCounts.get(message.author.id) || 0;
+    if (currentCount >= MAX_OTHER_REPLIES) {
+      await message.reply(`Limit reached (${MAX_OTHER_REPLIES}/${MAX_OTHER_REPLIES}). Only Owner, Leader, or Member have unlimited access.`);
+      return;
+    }
+
+    const nextCount = currentCount + 1;
+    userCounts.set(message.author.id, nextCount);
+    await message.reply(buildReply(promptText, false, MAX_OTHER_REPLIES - nextCount));
   } catch (err) {
-    console.error('Error sending reply:', err);
+    console.error('Error handling messageCreate:', err);
   }
 });
 
-client.login(process.env.DISCORD_TOKEN);
+client.login(DISCORD_TOKEN).catch((err) => {
+  console.error('Discord login failed:', err);
+  process.exit(1);
+});
