@@ -231,4 +231,4 @@ client.login(DISCORD_TOKEN).catch((err) => {
   process.exit(1);
 });
 
-    
+
