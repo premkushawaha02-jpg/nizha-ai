@@ -74,7 +74,7 @@ function saveUserTurn(channelId, userId, userText, assistantText) {
     ...existing,
     { role: 'user', parts: [{ text: userText }] },
     { role: 'model', parts: [{ text: assistantText }] },
-  ].slice(-MAX_HISTORY_TURNS * 0);
+  ].slice(-MAX_HISTORY_TURNS * 2);
 
   conversationHistory.set(key, updated);
 }
